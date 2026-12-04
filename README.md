@@ -1,1 +1,212 @@
-# arix-tools
+# Arix Tool
+
+**Arix Tool is an AI-first software engineering tool service**, designed for ArixAI and other connected agents. It exposes 33 capabilities over a bearer-key REST API and an MCP-compatible JSON-RPC endpoint. Developer keys, workspace files, job queues, quotas and real usage counters are stored in Upstash Redis.
+
+This repository contains two deliberately separate runtime layers:
+
+1. **Vercel control plane** — developer console, API-key provisioning, authentication, quotas, tool discovery, workspace file operations, HMAC integrity checks, asynchronous jobs and usage reporting.
+2. **Docker execution worker** — real terminal/code execution, Python/Node/Java/C/C++ toolchains, package managers, tests, Playwright browser automation, git, profiling, API/database checks, dependency/security/compliance scans and process/container management.
+
+Vercel Functions do not expose a safe persistent host shell or a Docker daemon. The execution worker must therefore run on a Docker-capable machine. The code does not pretend these capabilities are available when the worker is offline: calls fail with `RUNNER_OFFLINE` before they are queued or charged.
+
+## What is implemented
+
+All requested names 43–75 are registered in `lib/registry.js` and have an execution path:
+
+| # | Capability | Execution path |
+|---:|---|---|
+| 43 | File System Manager | Redis-backed isolated project workspace; list/read/write/move/delete/stat |
+| 44 | Terminal Executor | Shell command inside restricted Docker container |
+| 45 | Process Manager | Start/status/stop/list background sandbox containers |
+| 46 | Sandbox Runtime | Node.js or Python execution in the sandbox image |
+| 47 | Container Runtime | Create/list/status/stop managed sandbox containers and run ephemeral tasks; no arbitrary host Docker API |
+| 48 | Python Runtime | Python execution with bounded time/resources |
+| 49 | JavaScript Runtime | Node.js execution with bounded time/resources |
+| 50 | Browser Runtime | Headless Chromium + Playwright |
+| 51 | Compiler Engine | TypeScript, Python, Java, C and C++ compilation; JavaScript syntax checks |
+| 52 | Transpiler | TypeScript-to-JavaScript compilation |
+| 53 | Package Manager | npm and pip install/remove/list/ci |
+| 54 | Dependency Resolver | npm lockfile resolution and Python pip dry-run resolution; installed-dependency checks |
+| 55 | Code Formatter | Prettier and Ruff formatter |
+| 56 | Code Linter | ESLint and Ruff |
+| 57 | Type Checker | TypeScript compiler and mypy |
+| 58 | Static Code Analyzer | ESLint rules and Bandit |
+| 59 | Unit Test Runner | Node built-in test runner and pytest |
+| 60 | Integration Test Runner | Configured npm/command or pytest integration run |
+| 61 | End-to-End Test Runner | Playwright Test or supplied command |
+| 62 | Debugger | Node/Python diagnostic tracing (non-interactive) |
+| 63 | Git Engine | Local init/status/diff/log/add/commit; no remote push |
+| 64 | Code Diff Engine | Unified text diff and workspace file comparison support |
+| 65 | Build Engine | npm build, TypeScript build or Python compileall |
+| 66 | API Testing Engine | HTTP request/response test from the worker |
+| 67 | Database Testing Client | SQLite/PostgreSQL/MySQL read-only `SELECT 1` connectivity check |
+| 68 | Code Coverage Analyzer | Node test coverage and Python coverage/pytest |
+| 69 | Performance Profiler | Node CPU profile and Python cProfile |
+| 70 | Dependency Vulnerability Scanner | npm audit and pip-audit |
+| 71 | Secret Scanner | detect-secrets scan |
+| 72 | Software License Scanner | npm license-checker and Python distribution metadata inventory |
+| 73 | Software Bill of Materials Generator | CycloneDX npm and Python SBOM tools |
+| 74 | Code Signing and Integrity Checker | Server-side HMAC-SHA256 sign/verify |
+| 75 | Multi-Language Runtime Manager | Runtime/toolchain version discovery |
+
+Some tools intentionally require an explicit action or permission. For example, package installation and vulnerability database lookups need network permission; remote API/browser/database testing also needs network permission. The free-key default is network-disabled.
+
+## Architecture
+
+```text
+ArixAI / connected agent / developer app
+              |
+              | HTTPS + Authorization: Bearer arix_live_...
+              v
+      Vercel API / Console
+       |       |        |
+       |       |        +---- usage counters / key metadata
+       |       +------------- Redis-backed project files
+       +--------------------- async job queue
+                                  |
+                                  v
+                           Upstash Redis
+                                  ^
+                                  | polling + heartbeat
+                                  |
+                       Docker execution worker
+                                  |
+                                  v
+                        Resource-limited container
+```
+
+- API keys are generated by the Arix Tool admin endpoint and stored as SHA-256 digests. The raw key is returned once.
+- Each key has a private namespace and project workspace.
+- Default free tier: **5,000 tool calls/month and 60 requests/minute per key**. The global single-worker queue is capped at 100 waiting/processing jobs by default. These limits can be changed using environment variables.
+- All accepted tool calls count toward usage, including calls that later fail inside the worker. Offline calls and requests received while the queue is full are rejected before quota is consumed (a rare race is possible if the worker goes offline between the health check and enqueue).
+- Asynchronous job records expire after 24 hours by default.
+- Execution defaults to a Docker network of `none`, a read-only container root, dropped Linux capabilities, no-new-privileges, CPU/memory/PID limits and a writable project workspace only.
+- Network-enabled jobs require both an admin-granted API-key permission and `allowNetwork: true` on the request.
+- The worker keeps a local project cache (`.runner-data/workspaces`) for package installations, `.git` state and build caches. Back this folder up and protect it as source code may contain secrets.
+- Run **one worker process per Upstash database** in this release. The processing-list recovery logic assumes a single consumer; multiple workers can requeue another worker's active job.
+
+## Deploy the Vercel control plane
+
+### 1. Create Upstash Redis
+
+Create a Redis database in Upstash and copy its **REST URL** and **Standard REST token**. Keep both on the server side. Do not put either credential in `index.html`, `app.js`, a public GitHub repo, or the browser.
+
+### 2. Configure environment variables
+
+Copy `.env.example` values into Vercel Project → Settings → Environment Variables:
+
+- `UPSTASH_REDIS_REST_URL`
+- `UPSTASH_REDIS_REST_TOKEN`
+- `ARIX_ADMIN_TOKEN` — at least 32 random characters; keep private
+- `ARIX_SIGNING_SECRET` — a different random secret, at least 32 characters
+- `ARIX_CORS_ORIGINS` — comma-separated browser origins allowed to call this API
+
+Generate secrets locally:
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"
+```
+
+Generate a different value for every secret. Do not reuse the Upstash token as an API key or signing secret.
+
+### 3. Deploy from GitHub
+
+1. Push this repository to GitHub.
+2. Import the repository into Vercel.
+3. Use the project root as the Root Directory.
+4. No build command or third-party API key is required for the control plane.
+5. Add the environment variables and deploy.
+6. Open `/api/v1/health`. It should report Redis `PONG`. The runner will show offline until its separate service starts.
+
+The Vercel API uses a catch-all function at `api/[...route].js` to keep the function footprint small. The dashboard is static HTML/CSS/JS.
+
+> **Plan / commercial-use note:** Vercel documents Hobby as a non-commercial personal-use plan. Use an eligible paid plan or another host if Arix Tool is serving commercial ArixAI traffic. Hobby limits and included usage can change; check Vercel's current plan and function documentation before production launch.
+
+## Start the real execution worker
+
+The worker must run continuously on a machine with Docker Engine installed. A personal computer can be used for integration testing, but jobs will fail when it is asleep or offline. For dependable production service, run it on an always-on Docker host.
+
+### Build the sandbox image
+
+From the repository root:
+
+```bash
+docker build -t arix-tool-sandbox:latest -f runner/Dockerfile runner/
+```
+
+The image installs Node.js, Python, TypeScript, Prettier, ESLint with a TypeScript parser, pytest, Ruff, mypy, Bandit, Playwright, Chromium, Java, C/C++ toolchains, Git, SBOM/license tools and database drivers. This build downloads packages from their standard package registries; no paid external API key is required.
+
+### Start the worker
+
+Set these environment variables on the Docker host (or put them in a private `.env` file and load that file):
+
+```bash
+export UPSTASH_REDIS_REST_URL="https://YOUR-DATABASE.upstash.io"
+export UPSTASH_REDIS_REST_TOKEN="YOUR_STANDARD_REST_TOKEN"
+export ARIX_RUNNER_ID="arix-runner-prod-1"
+export ARIX_RUNNER_IMAGE="arix-tool-sandbox:latest"
+export ARIX_RUNNER_DATA_DIR="./.runner-data"
+# Optional: use 1000:1000 when the worker process runs as root.
+export ARIX_SANDBOX_UID="1000"
+export ARIX_SANDBOX_GID="1000"
+node runner/worker.js
+```
+
+Do not expose the Docker socket or runner environment to the public internet. The worker itself should only be able to reach the Upstash REST endpoint and the Docker daemon. Container network access is disabled by default; only specifically authorized keys can request `allowNetwork: true`.
+
+The worker sends a heartbeat every ten seconds. Vercel reports it online when the heartbeat is fresh. If a runner goes offline, queued calls are not accepted until it returns. Run exactly one worker against this Redis database; multi-worker leases/claim recovery are not implemented yet.
+
+## Developer console
+
+Open the deployed site root:
+
+- **Issue a developer key:** enter `ARIX_ADMIN_TOKEN`, choose a label, optionally specify a browser origin, and optionally grant sandbox network permission.
+- **Connect a key:** enter the returned `arix_live_...` key. It is held in the current browser tab's `sessionStorage` for convenience; the UI does not send it to any third-party service.
+- **Usage:** the dashboard reads the same Redis counter used by quota enforcement.
+- **Playground:** sends real API calls using the connected key. Synchronous tools return immediately; runner-backed tools return a job and are polled for completion.
+
+The playground is free to use with a developer key, but real execution is not unlimited: it consumes the same 5,000 monthly calls and 60 requests/minute allowance as API traffic. This cap is necessary because each worker-backed call consumes CPU, memory and host capacity.
+
+## API quick reference
+
+- `GET /api/v1/health` — Redis + worker health (public)
+- `GET /api/v1/tools` — full tool catalog and input schemas (public)
+- `GET /api/v1/openapi.json` — OpenAPI 3.1 document (public)
+- `POST /api/v1/admin/keys` — provision a key (admin bearer token)
+- `GET /api/v1/admin/keys` — list key metadata (admin bearer token)
+- `POST /api/v1/admin/keys/{keyId}/revoke` — revoke a key (admin bearer token)
+- `GET /api/v1/usage` — usage for the connected API key
+- `POST /api/v1/tools/{toolName}` — invoke a tool
+- `GET /api/v1/jobs/{jobId}` — poll an asynchronous job
+- `POST /api/mcp` — MCP JSON-RPC endpoint
+
+See [`docs/API.md`](docs/API.md) for examples and action contracts and [`docs/SECURITY.md`](docs/SECURITY.md) for deployment security.
+
+## Local control-plane development
+
+```bash
+cp .env.example .env
+# Fill in Upstash and secrets.
+set -a && . ./.env && set +a
+npm start
+```
+
+Open `http://localhost:3000`. For local Vercel-compatible development, you can also use the Vercel CLI, but it is not a project runtime dependency.
+
+## Verification
+
+```bash
+npm run check
+npm test
+```
+
+These verify JavaScript syntax, tool registration and core input/signature invariants. They do not replace a full integration run with real Upstash credentials, Docker Engine, installed image and browser tests.
+
+## Scope and non-goals
+
+- No external AI provider is called by this service. ArixAI supplies the model; Arix Tool supplies deterministic software tools.
+- No external paid API key is needed. Upstash credentials are required for persistence, metering and job coordination.
+- Git operations are local to the workspace; remote push/clone is not exposed.
+- The debugger is non-interactive tracing, not a remote interactive IDE debugger.
+- The container API intentionally does not expose arbitrary host Docker commands, privileged containers, host mounts or user-supplied Dockerfiles.
+- The API tester and network-enabled runner jobs are powerful. Grant network permissions only to trusted agents and use a separate execution host for untrusted workloads.

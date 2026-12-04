@@ -1,0 +1,14 @@
+{
+  "name": "arix-tool",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "runner": "node runner/worker.js",
+    "check": "node scripts/self-check.mjs",
+    "test": "node --test"
+  }
+}

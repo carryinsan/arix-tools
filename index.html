@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fb">
+  <meta name="description" content="Arix Tool — an AI-first software engineering tool service for connected agents and applications.">
+  <title>Arix Tool — Developer Console</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Arix Tool home">
+        <span class="brand-mark">A</span>
+        <span class="brand-copy"><strong>Arix Tool</strong><small>AI engineering infrastructure</small></span>
+      </a>
+      <div class="topbar-right">
+        <span class="status-pill" id="serviceStatus"><i></i> Checking service</span>
+        <a class="top-link" href="/api/v1/openapi.json" target="_blank" rel="noreferrer">API specification <span>↗</span></a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-line"></span> ARIXAI TOOL INFRASTRUCTURE</div>
+          <h1>Give your AI<br><span>real engineering tools.</span></h1>
+          <p class="hero-lead">A secure tool layer for connected AI agents. Discover capabilities, run code in isolated containers, manage project workspaces and measure every API call.</p>
+          <div class="hero-actions">
+            <a class="primary-link" href="#playground">Open playground <span>→</span></a>
+            <a class="secondary-link" href="#integration">Integration guide</a>
+          </div>
+          <div class="hero-footnote"><span class="green-dot"></span> 33 registered capabilities <span class="foot-separator">·</span> REST + MCP <span class="foot-separator">·</span> Upstash metering</div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="visual-orbit orbit-one"></div><div class="visual-orbit orbit-two"></div>
+          <div class="core-card">
+            <div class="core-top"><span class="core-label">ARIX TOOL CORE</span><span class="core-live"><i></i> READY</span></div>
+            <div class="core-symbol">A<span>✳</span></div>
+            <div class="core-caption">One interface. Real capabilities.</div>
+            <div class="core-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="core-meta"><span>AI tool protocol</span><span>v1.0.0</span></div>
+          </div>
+          <div class="float-chip chip-top"><b>01</b><span>Discover tools</span></div>
+          <div class="float-chip chip-bottom"><b>02</b><span>Execute safely</span></div>
+        </div>
+      </section>
+
+      <section class="stats-row" aria-label="Service capabilities">
+        <div class="stat"><strong id="toolCount">33</strong><span>Tool capabilities</span></div>
+        <div class="stat"><strong>REST + MCP</strong><span>AI connection methods</span></div>
+        <div class="stat"><strong>Redis</strong><span>Keys, jobs and metering</span></div>
+        <div class="stat"><strong>Docker</strong><span>Isolated execution worker</span></div>
+      </section>
+
+      <section class="section-block" id="connection">
+        <div class="section-heading">
+          <div><div class="eyebrow">01 / DEVELOPER ACCESS</div><h2>Connect your project</h2></div>
+          <p>Use an API key from Arix Tool. Keys are shown once when created and are never embedded in your production frontend.</p>
+        </div>
+        <div class="access-grid">
+          <article class="panel key-panel">
+            <div class="panel-heading"><div><span class="panel-kicker">DEVELOPER AUTHENTICATION</span><h3>Connect an API key</h3></div><span class="panel-icon">⌘</span></div>
+            <label for="apiKey">Arix API key</label>
+            <div class="input-row"><input id="apiKey" type="password" autocomplete="off" placeholder="arix_live_••••••••••••••••"><button class="icon-button" id="toggleKey" type="button" aria-label="Show API key">◉</button></div>
+            <div class="button-row"><button class="button button-primary" id="connectKey">Connect key</button><button class="button button-quiet" id="clearKey">Clear</button></div>
+            <div class="inline-status" id="keyStatus">No API key connected.</div>
+          </article>
+          <article class="panel admin-panel">
+            <div class="panel-heading"><div><span class="panel-kicker">PROJECT ADMINISTRATOR</span><h3>Issue a developer key</h3></div><span class="panel-icon">✳</span></div>
+            <label for="adminToken">Admin provisioning token</label>
+            <input id="adminToken" type="password" autocomplete="off" placeholder="Your server-side ARIX_ADMIN_TOKEN">
+            <div class="admin-fields">
+              <div><label for="keyLabel">Key label</label><input id="keyLabel" type="text" value="ArixAI integration" maxlength="80"></div>
+              <div><label for="allowedOrigin">Allowed browser origin (optional)</label><input id="allowedOrigin" type="url" placeholder="https://your-app.example"></div>
+            </div>
+            <label class="check-line"><input id="networkAccess" type="checkbox"><span>Grant network-enabled sandbox calls</span></label>
+            <button class="button button-dark" id="createKey">Create free API key <span>→</span></button>
+            <div class="inline-status" id="adminStatus">Admin token stays in this tab and is not stored.</div>
+          </article>
+        </div>
+        <div class="key-created hidden" id="createdKeyBox">
+          <div><span class="success-mark">✓</span><div><strong>API key created</strong><p>Copy it now. The full key will not be displayed again.</p></div></div>
+          <div class="created-key-row"><code id="createdKeyValue"></code><button class="button button-small" id="copyCreatedKey">Copy key</button></div>
+        </div>
+      </section>
+
+      <section class="section-block" id="usage">
+        <div class="section-heading">
+          <div><div class="eyebrow">02 / LIVE METERING</div><h2>Usage and service health</h2></div>
+          <p>Usage is read from the same Redis counters that enforce the API quota. No estimated or placeholder analytics.</p>
+        </div>
+        <div class="metrics-grid">
+          <article class="metric-card"><span>Tool calls this month</span><strong id="metricCalls">—</strong><small id="metricMonth">Connect an API key to load usage</small></article>
+          <article class="metric-card"><span>Monthly allowance</span><strong id="metricLimit">—</strong><small>Free tier quota per API key</small></article>
+          <article class="metric-card"><span>Remaining calls</span><strong id="metricRemaining">—</strong><small>Updated from Redis</small></article>
+          <article class="metric-card"><span>Execution worker</span><strong class="metric-state" id="metricRunner">Unknown</strong><small id="metricRunnerDetail">Waiting for health check</small></article>
+        </div>
+        <div class="usage-track"><div class="usage-track-head"><span>Monthly usage</span><strong id="usagePercent">—</strong></div><div class="track"><span id="usageBar"></span></div></div>
+      </section>
+
+      <section class="section-block" id="playground">
+        <div class="section-heading">
+          <div><div class="eyebrow">03 / LIVE TOOL PLAYGROUND</div><h2>Test an actual tool call</h2></div>
+          <p>Requests run against your connected API key. Calls are metered. Execution tools require the Docker worker to be online.</p>
+        </div>
+        <div class="playground-grid">
+          <article class="panel playground-panel">
+            <div class="panel-heading"><div><span class="panel-kicker">REQUEST BUILDER</span><h3>Invoke capability</h3></div><span class="live-label"><i></i> LIVE API</span></div>
+            <label for="toolSelect">Tool</label>
+            <select id="toolSelect"><option value="file_system_manager">File System Manager</option></select>
+            <div class="tool-description" id="toolDescription">Read and write files in your private Redis-backed workspace.</div>
+            <div class="editor-head"><label for="toolInput">JSON input</label><button class="text-button" id="resetInput">Reset example</button></div>
+            <textarea id="toolInput" spellcheck="false">{
+  "action": "write",
+  "projectId": "demo",
+  "path": "hello.txt",
+  "content": "Hello from Arix Tool"
+}</textarea>
+            <button class="button button-primary button-run" id="runTool">Run tool <span>→</span></button>
+            <div class="inline-status" id="playgroundStatus">Connect an API key to run calls.</div>
+          </article>
+          <article class="panel response-panel">
+            <div class="response-head"><div><span class="panel-kicker">EXECUTION RESPONSE</span><h3>Result</h3></div><span class="response-code" id="responseCode">READY</span></div>
+            <pre id="toolResponse"><span class="muted-code">// Your tool response will appear here.</span></pre>
+            <div class="response-foot"><span id="responseMeta">No request executed</span><button class="text-button" id="copyResponse">Copy response</button></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section-block" id="integration">
+        <div class="section-heading">
+          <div><div class="eyebrow">04 / CONNECT YOUR AI</div><h2>One API. Multiple AI workflows.</h2></div>
+          <p>Give your AI the tool catalog, then let it call the selected capability using the connected project's API key.</p>
+        </div>
+        <div class="integration-grid">
+          <article class="integration-card"><span class="integration-index">A</span><h3>Tool discovery</h3><p>Fetch the complete machine-readable catalog and pass each JSON schema to your AI as tool definitions.</p><code>GET /api/v1/tools</code></article>
+          <article class="integration-card"><span class="integration-index">B</span><h3>Tool execution</h3><p>Call a capability with JSON arguments. Long-running work returns a job ID for asynchronous polling.</p><code>POST /api/v1/tools/{toolName}</code></article>
+          <article class="integration-card"><span class="integration-index">C</span><h3>MCP connection</h3><p>Connect an MCP-compatible agent using the JSON-RPC endpoint and the same bearer API key.</p><code>POST /api/mcp</code></article>
+        </div>
+        <div class="code-panel">
+          <div class="code-panel-head"><span>SERVER-SIDE JAVASCRIPT EXAMPLE</span><button class="text-button" id="copySnippet">Copy snippet</button></div>
+          <pre id="integrationSnippet"><code>const baseUrl = "https://YOUR-ARIX-TOOL.vercel.app";
+const apiKey = process.env.ARIX_TOOL_API_KEY;
+
+const catalog = await fetch(`${baseUrl}/api/v1/tools`)
+  .then((response) =&gt; response.json());
+
+const result = await fetch(`${baseUrl}/api/v1/tools/file_system_manager`, {
+  method: "POST",
+  headers: {
+    "Authorization": `Bearer ${apiKey}`,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({
+    action: "write",
+    projectId: "my-app",
+    path: "generated/hello.txt",
+    content: "Created by my AI agent"
+  })
+}).then((response) =&gt; response.json());</code></pre>
+        </div>
+        <div class="notice-row"><span class="notice-icon">!</span><p><strong>Keep secrets server-side.</strong> Do not place Arix API keys, Upstash credentials, admin tokens or signing secrets in client-side JavaScript or public repositories.</p></div>
+      </section>
+
+      <section class="section-block tools-section" id="catalog">
+        <div class="section-heading">
+          <div><div class="eyebrow">05 / CAPABILITY CATALOG</div><h2>Engineering toolset</h2></div>
+          <p>Every capability is registered with a documented execution path. Runner-dependent tools return an explicit offline error when no worker is connected.</p>
+        </div>
+        <div class="tool-catalog" id="toolCatalog"><div class="catalog-loading">Loading tool catalog…</div></div>
+      </section>
+
+      <footer class="footer">
+        <a class="brand footer-brand" href="/"><span class="brand-mark">A</span><span class="brand-copy"><strong>Arix Tool</strong><small>AI engineering infrastructure</small></span></a>
+        <span>Built for connected AI agents · v1.0.0</span>
+        <a href="/api/v1/health" target="_blank" rel="noreferrer">Health endpoint ↗</a>
+      </footer>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
