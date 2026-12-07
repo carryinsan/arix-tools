@@ -82,7 +82,9 @@ async function loadHealth() {
     $('metricRunner').classList.toggle('good', runnerOnline);
     $('metricRunner').classList.toggle('bad', !runnerOnline);
     const queue = data.queue ? ` · Queue ${data.queue.depth}/${data.queue.limit}` : '';
-    $('metricRunnerDetail').textContent = (runnerOnline ? `Runner ${data.runner.runnerId}` : 'Docker worker not connected') + queue;
+    $('metricRunnerDetail').textContent = (runnerOnline
+      ? `Runner ${data.runner.runnerId}`
+      : `Offline · run ${data.runner?.setupCommand || 'npm run runner:up'} on a Docker host`) + queue;
     $('toolCount').textContent = data.toolCount ?? 33;
   } catch (error) {
     const payload = error.payload || {};

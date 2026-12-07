@@ -125,6 +125,8 @@ The Vercel API uses a catch-all function at `api/index.js` to keep the function 
 
 The worker must run continuously on a machine with Docker Engine installed. A personal computer can be used for integration testing, but jobs will fail when it is asleep or offline. For dependable production service, run it on an always-on Docker host.
 
+**Recommended setup (Windows, macOS and Linux):** from the repository root, run `npm run runner:up`. This builds the sandbox image and starts a detached supervisor that restarts the worker if it exits. Use `npm run runner:status` to verify the Redis heartbeat, `npm run runner:logs` to inspect logs, and `npm run runner:down` to stop it. The supervisor uses the existing hardcoded Redis defaults in `lib/redis.js`; no additional third-party API key is needed. See [`docs/RUNNER-SETUP.md`](docs/RUNNER-SETUP.md) for exact requirements and production availability limits.
+
 ### Build the sandbox image
 
 From the repository root:

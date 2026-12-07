@@ -98,12 +98,13 @@
           <article class="metric-card"><span>Execution worker</span><strong class="metric-state" id="metricRunner">Unknown</strong><small id="metricRunnerDetail">Waiting for health check</small></article>
         </div>
         <div class="usage-track"><div class="usage-track-head"><span>Monthly usage</span><strong id="usagePercent">—</strong></div><div class="track"><span id="usageBar"></span></div></div>
+        <div class="notice-row"><span class="notice-icon">i</span><p><strong>Worker setup:</strong> execution tools need one always-on Docker host. From the project root, run <code>npm run runner:up</code>. The supervisor restarts the worker automatically and uses the Redis credentials already in <code>lib/redis.js</code>; no additional API key is required. Vercel alone cannot run the persistent Docker worker.</p></div>
       </section>
 
       <section class="section-block" id="playground">
         <div class="section-heading">
           <div><div class="eyebrow">03 / LIVE TOOL PLAYGROUND</div><h2>Test an actual tool call</h2></div>
-          <p>Requests run against your connected API key. Calls are metered. Execution tools require the Docker worker to be online.</p>
+          <p>Requests run against your connected API key. Calls are metered. Worker-backed tools require the Docker worker to be online. Start it with npm run runner:up on an always-on Docker host.</p>
         </div>
         <div class="playground-grid">
           <article class="panel playground-panel">
@@ -167,7 +168,7 @@ const result = await fetch(`${baseUrl}/api/v1/tools/file_system_manager`, {
       <section class="section-block tools-section" id="catalog">
         <div class="section-heading">
           <div><div class="eyebrow">05 / CAPABILITY CATALOG</div><h2>Engineering toolset</h2></div>
-          <p>Every capability is registered with a documented execution path. Runner-dependent tools return an explicit offline error when no worker is connected.</p>
+          <p>All 33 capabilities use the same authenticated tool API. 31 need the Docker worker; when it is offline, calls are rejected before queueing or quota charge. Start the worker with npm run runner:up.</p>
         </div>
         <div class="tool-catalog" id="toolCatalog"><div class="catalog-loading">Loading tool catalog…</div></div>
       </section>

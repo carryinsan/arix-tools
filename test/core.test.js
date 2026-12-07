@@ -5,9 +5,9 @@ import { codeSigningIntegrity } from '../lib/crypto-tools.js';
 import { TOOLS, publicToolList } from '../lib/registry.js';
 import { hashApiKey, createDeveloperKey } from '../lib/auth.js';
 import { RedisClient, DEFAULT_UPSTASH_REDIS_REST_URL, DEFAULT_UPSTASH_REDIS_REST_TOKEN } from '../lib/redis.js';
-import { readJson } from '../lib/http.js';
+import { readJson, errorPayload } from '../lib/http.js';
 import { fileSystemTool } from '../lib/files.js';
-import { readJob, enqueueToolJob } from '../lib/queue.js';
+import { readJob, enqueueToolJob, readRunnerHeartbeat, runnerOfflineError, RUNNER_SETUP_COMMAND } from '../lib/queue.js';
 import { canRunInServerlessFallback, runInServerlessFallback } from '../lib/serverless-fallback.js';
 
 function createMemoryRedis() {
@@ -180,4 +180,66 @@ test('serverless fallback runs JS sandbox_runtime safely when Docker runner is o
   });
   assert.equal(diff.changed, true);
   assert.equal(diff.exitCode, 1);
+});
+
+
+test('every runner-backed tool fails fast with one consistent setup hint when heartbeat is absent', async () => {
+  const calls = [];
+  const redis = {
+    async getJson() { return null; },
+    async command(...args) { calls.push(args); return 0; }
+  };
+  const auth = { record: { id: 'key1', networkAllowed: false } };
+  const runnerTools = TOOLS.filter((tool) => tool.requiresRunner);
+  assert.equal(runnerTools.length, 31);
+
+  for (const tool of runnerTools) {
+    await assert.rejects(
+      () => enqueueToolJob(redis, auth, tool.name, { action: tool.inputSchema.properties.action.enum?.[0] || 'run' }),
+      (error) => error.code === 'RUNNER_OFFLINE'
+        && error.status === 503
+        && error.setupCommand === RUNNER_SETUP_COMMAND
+        && error.noJobQueued === true
+        && error.charged === false
+    );
+  }
+  assert.deepEqual(calls, [], 'offline requests must not touch queue lists or create jobs');
+  assert.deepEqual(await readRunnerHeartbeat(redis), {
+    online: false,
+    state: 'offline',
+    runnerId: null,
+    lastSeen: null,
+    heartbeatAgeMs: null,
+    heartbeatTtlMs: 30000,
+    image: null,
+    setupCommand: RUNNER_SETUP_COMMAND,
+    requiresDockerHost: true
+  });
+});
+
+
+test('RUNNER_OFFLINE errors expose setup guidance and guarantee no queue/charge metadata', () => {
+  const payload = errorPayload(runnerOfflineError(), 'req-test');
+  assert.equal(payload.error.code, 'RUNNER_OFFLINE');
+  assert.equal(payload.error.setupCommand, 'npm run runner:up');
+  assert.equal(payload.error.noJobQueued, true);
+  assert.equal(payload.error.charged, false);
+  assert.equal(payload.error.requestId, 'req-test');
+  assert.match(payload.error.message, /Vercel Functions cannot start the persistent Docker worker/);
+});
+
+
+test('a completed route preflight cannot fail with a late offline error after quota consumption', async () => {
+  const redis = createMemoryRedis();
+  const auth = { record: { id: 'key1', networkAllowed: false } };
+  const queued = await enqueueToolJob(
+    redis,
+    auth,
+    'terminal_executor',
+    { action: 'run', command: 'pwd' },
+    {},
+    { preflightComplete: true }
+  );
+  assert.equal(queued.status, 'queued');
+  assert.ok(queued.jobId);
 });

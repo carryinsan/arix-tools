@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -19,4 +19,18 @@ await walk(root);
 for (const file of sourceFiles) execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
 if (TOOLS.length !== 33) throw new Error(`Expected 33 coding tools, found ${TOOLS.length}.`);
 if (new Set(TOOLS.map((tool) => tool.name)).size !== TOOLS.length) throw new Error('Duplicate tool names detected.');
-console.log(`Arix Tool self-check passed: ${sourceFiles.length} JavaScript files parsed; ${TOOLS.length} capabilities registered.`);
+
+const executorSource = await readFile(path.join(root, 'runner', 'execute.mjs'), 'utf8');
+const workerSource = await readFile(path.join(root, 'runner', 'worker.js'), 'utf8');
+const handlerSource = await readFile(path.join(root, 'lib', 'handler.js'), 'utf8');
+for (const tool of TOOLS) {
+  if (tool.requiresRunner) {
+    const hasExecutorCase = executorSource.includes(`case '${tool.name}'`);
+    const hasWorkerSpecialCase = tool.name === 'process_manager' && workerSource.includes("job.tool === 'process_manager'");
+    if (!hasExecutorCase && !hasWorkerSpecialCase) throw new Error(`No worker dispatch implementation for ${tool.name}.`);
+  } else if (!handlerSource.includes(tool.name)) {
+    throw new Error(`No direct API handler implementation for ${tool.name}.`);
+  }
+}
+
+console.log(`Arix Tool self-check passed: ${sourceFiles.length} JavaScript files parsed; ${TOOLS.length} capabilities registered and all execution paths mapped.`);

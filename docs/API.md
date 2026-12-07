@@ -375,7 +375,10 @@ Errors use a stable envelope:
 {
   "error": {
     "code": "RUNNER_OFFLINE",
-    "message": "Execution worker is offline...",
+    "message": "Execution worker is offline. Start the Docker worker on an always-on Docker host with npm run runner:up. Vercel Functions cannot start the persistent Docker worker. No job was queued or charged.",
+    "setupCommand": "npm run runner:up",
+    "noJobQueued": true,
+    "charged": false,
     "requestId": "..."
   }
 }

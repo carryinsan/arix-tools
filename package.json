@@ -3,12 +3,19 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "runner": "node runner/worker.js",
     "check": "node scripts/self-check.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "runner:up": "node scripts/runner-control.mjs up",
+    "runner:logs": "node scripts/runner-control.mjs logs",
+    "runner:status": "node scripts/runner-control.mjs status",
+    "runner:down": "node scripts/runner-control.mjs down",
+    "runner:restart": "node scripts/runner-control.mjs restart"
   }
 }
