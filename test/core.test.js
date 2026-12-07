@@ -8,6 +8,7 @@ import { RedisClient, DEFAULT_UPSTASH_REDIS_REST_URL, DEFAULT_UPSTASH_REDIS_REST
 import { readJson } from '../lib/http.js';
 import { fileSystemTool } from '../lib/files.js';
 import { readJob, enqueueToolJob } from '../lib/queue.js';
+import { canRunInServerlessFallback, runInServerlessFallback } from '../lib/serverless-fallback.js';
 
 function createMemoryRedis() {
   const kv = new Map();
@@ -156,4 +157,27 @@ test('createDeveloperKey issues keys directly and normalizes allowedOrigins', as
   const created = await createDeveloperKey(redis, { label: 'Test', allowedOrigins: ['*', 'https://app.example.com/path', 'invalid'] });
   assert.match(created.apiKey, /^arix_live_/);
   assert.deepEqual(created.key.allowedOrigins, ['*', 'https://app.example.com']);
+});
+
+test('serverless fallback runs JS sandbox_runtime safely when Docker runner is offline', async () => {
+  const redis = createMemoryRedis();
+  assert.equal(canRunInServerlessFallback('sandbox_runtime', { language: 'javascript' }), true);
+  assert.equal(canRunInServerlessFallback('sandbox_runtime', { language: 'python' }), false);
+  const res = await runInServerlessFallback(redis, 'k1', 'sandbox_runtime', {
+    action: 'run',
+    language: 'javascript',
+    code: 'console.log("Sandbox is running"); typeof process;'
+  });
+  assert.equal(res.exitCode, 0);
+  assert.equal(res.stdout, 'Sandbox is running');
+  assert.equal(res.returnValue, 'undefined');
+  assert.equal(res.mode, 'serverless-sandbox');
+
+  const diff = await runInServerlessFallback(redis, 'k1', 'code_diff_engine', {
+    action: 'diff',
+    before: 'a\n',
+    after: 'b\n'
+  });
+  assert.equal(diff.changed, true);
+  assert.equal(diff.exitCode, 1);
 });

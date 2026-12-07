@@ -32,6 +32,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Bad Request');
     }
+    if (pathname === '/favicon.ico') { res.writeHead(204); return res.end(); }
     const target = PUBLIC_FILES.get(pathname);
     if (!target) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
