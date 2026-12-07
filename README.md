@@ -118,7 +118,7 @@ Generate a different value for every secret. Do not reuse the Upstash token as a
 5. Add the environment variables and deploy.
 6. Open `/api/v1/health`. It should report Redis `PONG`. The runner will show offline until its separate service starts.
 
-The Vercel API uses a catch-all function at `api/[...route].js` to keep the function footprint small. The dashboard is static HTML/CSS/JS.
+The Vercel API uses a catch-all function at `api/index.js` to keep the function footprint small. The dashboard is static HTML/CSS/JS.
 
 > **Plan / commercial-use note:** Vercel documents Hobby as a non-commercial personal-use plan. Use an eligible paid plan or another host if Arix Tool is serving commercial ArixAI traffic. Hobby limits and included usage can change; check Vercel's current plan and function documentation before production launch.
 
