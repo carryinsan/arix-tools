@@ -44,6 +44,17 @@ function setStatus(element, message, good = null) {
   if (good === false) element.classList.add('bad');
 }
 
+async function copyText(button, text, originalLabel) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = originalLabel; }, 2000);
+  } catch {
+    button.textContent = 'Copy failed';
+    setTimeout(() => { button.textContent = originalLabel; }, 2000);
+  }
+}
+
 async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
   if (options.auth !== false && state.apiKey) headers.Authorization = `Bearer ${state.apiKey}`;
@@ -74,10 +85,14 @@ async function loadHealth() {
     $('metricRunnerDetail').textContent = (runnerOnline ? `Runner ${data.runner.runnerId}` : 'Docker worker not connected') + queue;
     $('toolCount').textContent = data.toolCount ?? 33;
   } catch (error) {
-    status.innerHTML = '<i></i> Service unavailable';
+    const payload = error.payload || {};
+    const label = payload.redis === 'unreachable' ? 'Redis unreachable' : payload.status === 'configuration_required' ? 'Needs configuration' : 'Service unavailable';
+    status.innerHTML = `<i></i> ${label}`;
     status.classList.add('bad');
-    $('metricRunner').textContent = 'Unknown';
-    $('metricRunnerDetail').textContent = error.message;
+    $('metricRunner').textContent = 'Offline';
+    $('metricRunner').classList.remove('good');
+    $('metricRunner').classList.add('bad');
+    $('metricRunnerDetail').textContent = payload.redisError || error.message;
   }
 }
 
@@ -109,7 +124,7 @@ function renderCatalog() {
     item.className = 'catalog-item';
     const number = document.createElement('span');
     number.className = 'catalog-number';
-    number.textContent = String(index + 43).padStart(2, '0');
+    number.textContent = String(index + 1).padStart(2, '0');
     const copy = document.createElement('div');
     copy.className = 'catalog-copy';
     const title = document.createElement('strong');
@@ -179,7 +194,7 @@ async function createKey() {
   const token = $('adminToken').value.trim();
   if (!token) return setStatus($('adminStatus'), 'Enter the admin provisioning token.', false);
   const allowedOrigin = $('allowedOrigin').value.trim();
-  if (allowedOrigin) {
+  if (allowedOrigin && allowedOrigin !== '*') {
     try { new URL(allowedOrigin); } catch { return setStatus($('adminStatus'), 'Allowed origin must be a valid origin URL.', false); }
   }
   $('createKey').disabled = true;
@@ -227,6 +242,7 @@ async function runTool() {
     if (status === 202 && data.jobId) {
       showResponse(data, '202 ACCEPTED', `Queued · job ${data.jobId.slice(0, 10)}…`);
       setStatus($('playgroundStatus'), 'Job accepted. Polling for completion…', true);
+      let finished = false;
       for (let attempt = 0; attempt < 45; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
         const response = await api(data.statusUrl || `/api/v1/jobs/${data.jobId}`);
@@ -234,12 +250,17 @@ async function runTool() {
         showResponse(job, job.status.toUpperCase(), `Job ${job.id} · ${job.status}`);
         if (job.status === 'completed') {
           setStatus($('playgroundStatus'), 'Execution completed.', true);
+          finished = true;
           break;
         }
         if (job.status === 'failed') {
           setStatus($('playgroundStatus'), job.error?.message || 'Execution failed.', false);
+          finished = true;
           break;
         }
+      }
+      if (!finished) {
+        setStatus($('playgroundStatus'), `Job ${data.jobId.slice(0, 10)}… is still running. Poll ${data.statusUrl || `/api/v1/jobs/${data.jobId}`} to check later.`, null);
       }
     } else {
       showResponse(data, `${status} OK`, `Completed in ${(performance.now() - started).toFixed(0)} ms`);
@@ -269,9 +290,9 @@ $('toggleKey').addEventListener('click', () => { $('apiKey').type = $('apiKey').
 $('toolSelect').addEventListener('change', updateExample);
 $('resetInput').addEventListener('click', updateExample);
 $('runTool').addEventListener('click', runTool);
-$('copyCreatedKey').addEventListener('click', async () => { await navigator.clipboard.writeText($('createdKeyValue').textContent); $('copyCreatedKey').textContent = 'Copied'; });
-$('copyResponse').addEventListener('click', async () => { if (state.lastResponse) await navigator.clipboard.writeText(JSON.stringify(state.lastResponse, null, 2)); });
-$('copySnippet').addEventListener('click', async () => { await navigator.clipboard.writeText($('integrationSnippet').innerText); $('copySnippet').textContent = 'Copied'; });
+$('copyCreatedKey').addEventListener('click', () => copyText($('copyCreatedKey'), $('createdKeyValue').textContent, 'Copy key'));
+$('copyResponse').addEventListener('click', () => { if (state.lastResponse) copyText($('copyResponse'), JSON.stringify(state.lastResponse, null, 2), 'Copy response'); });
+$('copySnippet').addEventListener('click', () => copyText($('copySnippet'), $('integrationSnippet').innerText, 'Copy snippet'));
 
 if (state.apiKey) $('apiKey').value = state.apiKey;
 loadHealth();

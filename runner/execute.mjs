@@ -16,14 +16,30 @@ const require = createRequire(import.meta.url);
 
 function safePath(value) {
   const raw = String(value || '').replace(/\\/g, '/');
-  if (!raw || raw.startsWith('/') || /^[a-zA-Z]:/.test(raw) || raw.split('/').some((p) => !p || p === '.' || p === '..')) {
+  if (!raw || raw.startsWith('/') || /^[a-zA-Z]:/.test(raw) || raw.includes('\0') || raw.split('/').some((p) => !p || p === '.' || p === '..')) {
     throw new Error(`Unsafe workspace path: ${raw}`);
   }
   return raw;
 }
 
+function stringList(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error('Expected an array of strings.');
+  return value.map((item) => String(item));
+}
+
+async function writeWorkspaceFile(relativePath, content) {
+  const safe = safePath(relativePath);
+  const destination = path.join(ROOT, safe);
+  if (!destination.startsWith(`${ROOT}/`)) throw new Error('Workspace path escaped root.');
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await fs.writeFile(destination, content, 'utf8');
+  return safe;
+}
+
 async function run(command, args = [], options = {}) {
-  const timeout = Math.min(Math.max(Number(options.timeoutMs || 30000), 1000), 60000);
+  const rawTimeout = Number(options.timeoutMs || 30000);
+  const timeout = Math.min(Math.max(Number.isFinite(rawTimeout) ? rawTimeout : 30000, 1000), 60000);
   try {
     const result = await execFileAsync(command, args, {
       cwd: options.cwd || ROOT,
@@ -108,12 +124,6 @@ async function ensureProjectVenv() {
   return { python, pip: path.join(ROOT, '.venv', 'bin', 'pip') };
 }
 
-async function runFile(command, input, defaultName, extraArgs = []) {
-  const file = mainFile(input, defaultName);
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
-  return { file, ...(await run(command, [...extraArgs, file], { timeoutMs: input.timeoutMs })) };
-}
-
 async function terminal(input) {
   const command = String(input.command || 'pwd');
   if (command.length > 6000) throw new Error('Command exceeds 6000 characters.');
@@ -123,20 +133,25 @@ async function terminal(input) {
 
 async function pythonRuntime(input) {
   const file = mainFile(input, 'main.py');
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   return { file, ...(await run(await projectPython(), [file], { timeoutMs: input.timeoutMs })) };
 }
 
 async function javascriptRuntime(input) {
   const file = mainFile(input, 'main.js');
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   return { file, ...(await run('node', [file], { timeoutMs: input.timeoutMs })) };
 }
 
 async function browserRuntime(input) {
-  const target = String(input.url || '');
-  if (!/^https?:\/\//i.test(target)) throw new Error('url must be an http:// or https:// URL.');
-  const parsed = new URL(target);
+  const target = String(input.url || '').trim();
+  let parsed;
+  try {
+    parsed = new URL(target);
+  } catch {
+    throw new Error('url must be a valid http:// or https:// URL.');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('url must be an http:// or https:// URL.');
   const parsedHost = parsed.hostname.replace(/^\[|\]$/g, '');
   const local = ['localhost', '127.0.0.1', '::1'].includes(parsedHost);
   if (!local) {
@@ -181,7 +196,7 @@ async function browserRuntime(input) {
       const consoleErrors = [];
       page.on('console', (message) => { if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 500)); });
       page.on('pageerror', (error) => consoleErrors.push(error.message.slice(0, 500)));
-      const response = await page.goto(target, { waitUntil: input.waitUntil || 'domcontentloaded', timeout: Math.min(Number(input.timeoutMs || 20000), 60000) });
+      const response = await page.goto(target, { waitUntil: input.waitUntil || 'domcontentloaded', timeout: Math.min(Math.max(Number(input.timeoutMs || 20000), 1000), 60000) });
       const result = { url: page.url(), status: response?.status() ?? null, title: await page.title(), consoleErrors: consoleErrors.slice(0, 30) };
       if (input.screenshot === true) {
         const buffer = await page.screenshot({ type: 'png', fullPage: false });
@@ -203,7 +218,7 @@ async function compiler(input) {
   const action = String(input.action || 'check').toLowerCase();
   if (!['check', 'compile'].includes(action)) throw new Error('compiler_engine action must be check or compile.');
   const file = mainFile(input, ({ python: 'main.py', typescript: 'main.ts', java: 'Main.java', c: 'main.c', cpp: 'main.cpp' })[language] || 'main.js');
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   const outputDir = safePath(String(input.outDir || 'build'));
   if (action === 'compile' && ['typescript', 'java', 'c', 'cpp'].includes(language)) await fs.mkdir(path.join(ROOT, outputDir), { recursive: true });
   let result;
@@ -217,9 +232,9 @@ async function compiler(input) {
   } else if (language === 'java') {
     result = await run('javac', [...(action === 'compile' ? ['-d', outputDir] : []), file], { timeoutMs: input.timeoutMs });
   } else if (language === 'c' || language === 'cpp') {
-    const compiler = language === 'c' ? 'gcc' : 'g++';
+    const compilerBin = language === 'c' ? 'gcc' : 'g++';
     const args = action === 'check' ? ['-Wall', '-Wextra', '-fsyntax-only', file] : ['-Wall', '-Wextra', file, '-o', `${outputDir}/main`];
-    result = await run(compiler, args, { timeoutMs: input.timeoutMs });
+    result = await run(compilerBin, args, { timeoutMs: input.timeoutMs });
   } else {
     throw new Error('Supported languages: javascript, typescript, python, java, c, cpp.');
   }
@@ -228,7 +243,7 @@ async function compiler(input) {
 
 async function transpile(input) {
   const file = mainFile(input, 'main.ts');
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   const outDir = safePath(String(input.outDir || 'dist'));
   const result = await run('tsc', [file, '--target', 'ES2022', '--module', 'ES2022', '--outDir', outDir, '--skipLibCheck'], { timeoutMs: input.timeoutMs });
   const outputFile = path.join(ROOT, outDir, `${path.basename(file, path.extname(file))}.js`);
@@ -236,20 +251,35 @@ async function transpile(input) {
   return { ...result, outputPath: output ? `${outDir}/${path.basename(outputFile)}` : null, output };
 }
 
+function validatePackages(rawList) {
+  const packages = rawList.map((pkg) => String(pkg).trim()).filter(Boolean);
+  for (const pkg of packages) {
+    if (pkg.startsWith('-') || pkg.length > 200 || /[\0\r\n]/.test(pkg)) {
+      throw new Error(`Invalid package specifier: ${pkg}`);
+    }
+  }
+  return packages;
+}
+
 async function packageManager(input) {
   const manager = String(input.manager || 'npm').toLowerCase();
-  const action = String(input.action || 'list');
-  const packages = Array.isArray(input.packages) ? input.packages.map(String) : (input.package ? [String(input.package)] : []);
+  const action = String(input.action || 'list').toLowerCase();
+  const rawPackages = Array.isArray(input.packages) ? input.packages : (input.package ? [input.package] : []);
+  const packages = validatePackages(rawPackages);
   if (['install', 'remove', 'add', 'uninstall', 'ci'].includes(action)) requireNetwork({ input }, 'Package installation/removal');
   if (manager === 'npm') {
     if (action === 'list') return run('npm', ['ls', '--depth=0', '--json'], { timeoutMs: input.timeoutMs });
-    if (action === 'install' || action === 'add') return run('npm', ['install', ...packages], { timeoutMs: input.timeoutMs });
-    if (action === 'remove' || action === 'uninstall') return run('npm', ['uninstall', ...packages], { timeoutMs: input.timeoutMs });
+    if (action === 'install' || action === 'add') return run('npm', ['install', ...(packages.length ? ['--', ...packages] : [])], { timeoutMs: input.timeoutMs });
+    if (action === 'remove' || action === 'uninstall') {
+      if (!packages.length) throw new Error('Provide at least one package name to remove.');
+      return run('npm', ['uninstall', '--', ...packages], { timeoutMs: input.timeoutMs });
+    }
     if (action === 'ci') return run('npm', ['ci'], { timeoutMs: input.timeoutMs });
   }
   if (manager === 'pip' || manager === 'python') {
     if (action === 'list') return run(await projectPip(), ['list', '--format=json'], { timeoutMs: input.timeoutMs });
     if (action === 'install' || action === 'add' || action === 'remove' || action === 'uninstall') {
+      if (!packages.length) throw new Error(`Provide at least one package name for pip ${action}.`);
       const environment = await ensureProjectVenv();
       if (action === 'install' || action === 'add') return run(environment.pip, ['install', ...packages], { timeoutMs: input.timeoutMs });
       return run(environment.pip, ['uninstall', '-y', ...packages], { timeoutMs: input.timeoutMs });
@@ -265,14 +295,14 @@ async function dependencies(input) {
   if (action === 'resolve') requireNetwork({ input }, 'Dependency resolution against package registries');
   if (manager === 'npm') {
     if (action === 'check') return run('npm', ['ls', '--all', '--json'], { timeoutMs: input.timeoutMs });
-    const packages = Array.isArray(input.packages) ? input.packages.map(String) : [];
+    const packages = validatePackages(Array.isArray(input.packages) ? input.packages : []);
     return run('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund', ...(packages.length ? ['--', ...packages] : [])], { timeoutMs: input.timeoutMs });
   }
   if (manager === 'pip' || manager === 'python') {
     if (action === 'check') return run(await projectPip(), ['check'], { timeoutMs: input.timeoutMs });
     const report = 'arix-tool-resolution-report.json';
     const manifest = typeof input.manifest === 'string' && input.manifest ? safePath(input.manifest) : null;
-    const packages = Array.isArray(input.packages) ? input.packages.map(String) : [];
+    const packages = validatePackages(Array.isArray(input.packages) ? input.packages : []);
     if (!manifest && !packages.length) throw new Error('For Python resolution, provide manifest (for example requirements.txt) or packages.');
     const args = ['install', '--dry-run', '--ignore-installed', '--report', report, ...(manifest ? ['-r', manifest] : packages)];
     const resolution = await run(await projectPip(), args, { timeoutMs: input.timeoutMs });
@@ -287,16 +317,16 @@ async function formatter(input) {
   const manager = String(input.language || 'javascript').toLowerCase();
   const files = Array.isArray(input.files) ? input.files.map(safePath) : [];
   const paths = files.length ? files : [mainFile(input, manager === 'python' ? 'main.py' : 'main.js')];
-  if (typeof input.code === 'string' && !files.length) await fs.writeFile(path.join(ROOT, paths[0]), input.code, 'utf8');
+  if (typeof input.code === 'string' && !files.length) await writeWorkspaceFile(paths[0], input.code);
   const check = input.action === 'check';
-  if (manager === 'python') return run('ruff', [check ? 'format' : 'format', ...(check ? ['--check'] : []), ...paths], { timeoutMs: input.timeoutMs });
+  if (manager === 'python') return run('ruff', ['format', ...(check ? ['--check'] : []), ...paths], { timeoutMs: input.timeoutMs });
   return run('prettier', [...(check ? ['--check'] : ['--write']), '--ignore-unknown', ...paths], { timeoutMs: input.timeoutMs });
 }
 
 async function linter(input) {
   const language = String(input.language || 'javascript').toLowerCase();
-  const files = Array.isArray(input.files) ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.js')];
-  if (typeof input.code === 'string' && !input.files) await fs.writeFile(path.join(ROOT, files[0]), input.code, 'utf8');
+  const files = Array.isArray(input.files) && input.files.length ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.js')];
+  if (typeof input.code === 'string' && !input.files) await writeWorkspaceFile(files[0], input.code);
   if (language === 'python') return run('ruff', ['check', ...files], { timeoutMs: input.timeoutMs });
   const isTypeScript = language === 'typescript' || files.some((file) => /\.tsx?$/.test(file));
   const parserArgs = isTypeScript ? ['--parser', '/usr/local/lib/node_modules/@typescript-eslint/parser/dist/index.js'] : [];
@@ -305,15 +335,16 @@ async function linter(input) {
 
 async function typeChecker(input) {
   const language = String(input.language || 'typescript').toLowerCase();
-  const files = Array.isArray(input.files) ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.ts')];
-  if (typeof input.code === 'string' && !input.files) await fs.writeFile(path.join(ROOT, files[0]), input.code, 'utf8');
+  const files = Array.isArray(input.files) && input.files.length ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.ts')];
+  if (typeof input.code === 'string' && !input.files) await writeWorkspaceFile(files[0], input.code);
   if (language === 'python') return run('mypy', files, { timeoutMs: input.timeoutMs });
   return run('tsc', ['--noEmit', '--target', 'ES2022', '--module', 'ES2022', '--skipLibCheck', ...files], { timeoutMs: input.timeoutMs });
 }
 
 async function staticAnalyzer(input) {
   const language = String(input.language || 'javascript').toLowerCase();
-  const files = Array.isArray(input.files) ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.js')];
+  const files = Array.isArray(input.files) && input.files.length ? input.files.map(safePath) : [mainFile(input, language === 'python' ? 'main.py' : 'main.js')];
+  if (typeof input.code === 'string' && !input.files) await writeWorkspaceFile(files[0], input.code);
   if (language === 'python') return run('bandit', ['-q', '-r', ...files], { timeoutMs: input.timeoutMs });
   const isTypeScript = language === 'typescript' || files.some((file) => /\.tsx?$/.test(file));
   const parserArgs = isTypeScript ? ['--parser', '/usr/local/lib/node_modules/@typescript-eslint/parser/dist/index.js'] : [];
@@ -323,22 +354,23 @@ async function staticAnalyzer(input) {
 async function tests(input, mode) {
   const command = input.command;
   if (command) return terminal({ ...input, command: String(command) });
+  const args = stringList(input.args);
   if (String(input.language || 'javascript') === 'python') {
     if (mode === 'e2e') requireNetwork({ input }, 'Remote end-to-end tests');
-    return run(await projectPython(), ['-m', 'pytest', '-q', ...(input.args || [])], { timeoutMs: input.timeoutMs });
+    return run(await projectPython(), ['-m', 'pytest', '-q', ...args], { timeoutMs: input.timeoutMs });
   }
   if (mode === 'e2e') {
     const cli = '/usr/local/lib/node_modules/@playwright/test/cli.js';
-    return run('node', [cli, 'test', ...(input.args || [])], { timeoutMs: input.timeoutMs });
+    return run('node', [cli, 'test', ...args], { timeoutMs: input.timeoutMs });
   }
   if (mode === 'integration' && input.script) return run('npm', ['run', String(input.script)], { timeoutMs: input.timeoutMs });
-  return run('node', ['--test', ...(input.args || [])], { timeoutMs: input.timeoutMs });
+  return run('node', ['--test', ...args], { timeoutMs: input.timeoutMs });
 }
 
 async function debuggerTool(input) {
   const language = String(input.language || 'javascript').toLowerCase();
   const file = mainFile(input, language === 'python' ? 'main.py' : 'main.js');
-  if (typeof input.code === 'string') await fs.writeFile(path.join(ROOT, file), input.code, 'utf8');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   if (language === 'python') return { file, ...(await run('python', ['-X', 'dev', '-W', 'default', file], { timeoutMs: input.timeoutMs })) };
   return { file, ...(await run('node', ['--trace-uncaught', '--trace-warnings', file], { timeoutMs: input.timeoutMs })) };
 }
@@ -355,7 +387,7 @@ async function gitTool(input) {
   await run('git', ['config', 'user.email', 'arix-tool@localhost'], {});
   if (action === 'status') return run('git', ['status', '--short', '--branch'], { timeoutMs: input.timeoutMs });
   if (action === 'diff') return run('git', ['diff', '--no-ext-diff', '--'], { timeoutMs: input.timeoutMs });
-  if (action === 'log') return run('git', ['log', '-n', String(Math.min(Number(input.limit || 10), 50)), '--oneline'], { timeoutMs: input.timeoutMs });
+  if (action === 'log') return run('git', ['log', '-n', String(Math.min(Math.max(Number(input.limit || 10), 1), 50)), '--oneline'], { timeoutMs: input.timeoutMs });
   if (action === 'add') return run('git', ['add', '--all'], { timeoutMs: input.timeoutMs });
   if (action === 'commit') {
     await run('git', ['add', '--all'], { timeoutMs: input.timeoutMs });
@@ -374,7 +406,7 @@ async function diffTool(input) {
     const newFile = path.join(directory, 'after.txt');
     await fs.writeFile(oldFile, before);
     await fs.writeFile(newFile, after);
-    const result = await run('diff', ['-u', '--label', input.beforeLabel || 'before', '--label', input.afterLabel || 'after', oldFile, newFile]);
+    const result = await run('diff', ['-u', '--label', String(input.beforeLabel || 'before'), '--label', String(input.afterLabel || 'after'), oldFile, newFile]);
     return { ...result, changed: result.exitCode === 1 };
   } finally { await fs.rm(directory, { recursive: true, force: true }); }
 }
@@ -404,20 +436,25 @@ async function build(input) {
 function isPublicAddress(address) {
   const family = isIP(address);
   if (family === 4) {
-    const octets = address.split('.').map(Number);
-    const [a, b] = octets;
+    const [a, b, c] = address.split('.').map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
     if (a === 169 && b === 254) return false;
     if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 168 || b === 0 || b === 2)) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return false;
+    if (a === 192 && b === 88 && c === 99) return false;
     if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 198 && (b === 18 || b === 19 || b === 51)) return false;
-    if (a === 203 && b === 0) return false;
+    if (a === 198 && (b === 18 || b === 19)) return false;
+    if (a === 198 && b === 51 && c === 100) return false;
+    if (a === 203 && b === 0 && c === 113) return false;
     return true;
   }
   if (family === 6) {
     const lower = address.toLowerCase();
-    if (lower.startsWith('::ffff:')) return isPublicAddress(lower.slice(7));
+    if (lower.startsWith('::ffff:')) {
+      const mapped = lower.slice(7);
+      return isIP(mapped) === 4 ? isPublicAddress(mapped) : false;
+    }
     const first = Number.parseInt(lower.split(':')[0] || '0', 16);
     return first >= 0x2000 && first <= 0x3fff && !lower.startsWith('2001:db8:');
   }
@@ -469,7 +506,12 @@ async function pinnedHttpRequest(url, options, address, timeoutMs) {
 
 async function apiTest(input) {
   requireNetwork({ input }, 'API testing');
-  const url = new URL(String(input.url || ''));
+  let url;
+  try {
+    url = new URL(String(input.url || '').trim());
+  } catch {
+    throw new Error('url must be a valid http:// or https:// URL.');
+  }
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Only HTTP(S) API URLs are allowed.');
   const address = await resolvePublicHost(url.hostname);
   const method = String(input.method || 'GET').toUpperCase();
@@ -484,7 +526,7 @@ async function apiTest(input) {
     body = typeof input.body === 'string' ? input.body : JSON.stringify(input.body);
     if (Buffer.byteLength(body) > 100000) throw new Error('API test request body is limited to 100 KB.');
   }
-  const response = await pinnedHttpRequest(url, { method, headers, body }, address, Math.min(Number(input.timeoutMs || 15000), 60000));
+  const response = await pinnedHttpRequest(url, { method, headers, body }, address, Math.min(Math.max(Number(input.timeoutMs || 15000), 1000), 60000));
   const responseHeaders = Object.fromEntries(Object.entries(response.headers).filter(([key]) => !['set-cookie', 'authorization'].includes(key.toLowerCase())));
   const wanted = Number(input.expectedStatus || 0);
   return { status: response.status, ok: response.status >= 200 && response.status < 300, expectedStatusMatched: wanted ? response.status === wanted : null, resolvedAddress: address.address, headers: responseHeaders, body: response.body, bodyTruncated: response.truncated };
@@ -494,27 +536,29 @@ async function databaseTest(input) {
   const type = String(input.database || 'sqlite').toLowerCase();
   if (type !== 'sqlite') requireNetwork({ input }, 'Remote database connectivity');
   const script = `import json,sys,sqlite3\nt=sys.argv[1]\nif t=='sqlite':\n c=sqlite3.connect(sys.argv[2] or ':memory:'); cur=c.execute('SELECT 1'); print(json.dumps({'connected':True,'result':cur.fetchone()[0],'engine':'sqlite'})); c.close()\nelif t=='postgres':\n import psycopg\n c=psycopg.connect(sys.argv[2], connect_timeout=8); cur=c.execute('SELECT 1'); print(json.dumps({'connected':True,'result':cur.fetchone()[0],'engine':'postgres'})); c.close()\nelif t=='mysql':\n import pymysql\n from urllib.parse import urlparse\n u=urlparse(sys.argv[2]); c=pymysql.connect(host=u.hostname,port=u.port or 3306,user=u.username,password=u.password,database=u.path.lstrip('/'),connect_timeout=8,read_timeout=8,write_timeout=8); cur=c.cursor(); cur.execute('SELECT 1'); print(json.dumps({'connected':True,'result':cur.fetchone()[0],'engine':'mysql'})); c.close()\nelse: raise SystemExit('database must be sqlite, postgres or mysql')`;
-  const connection = String(input.connectionString || input.path || '');
+  let connection = String(input.connectionString || input.path || '').trim();
   if (type === 'sqlite') {
-    if (connection && (connection.includes('..') || connection.startsWith('/'))) throw new Error('SQLite path must be a relative workspace path.');
+    if (connection && connection !== ':memory:') connection = safePath(connection);
   } else if (!connection) throw new Error('connectionString is required for PostgreSQL and MySQL.');
   return run('python', ['-c', script, type, connection], { timeoutMs: input.timeoutMs || 15000 });
 }
 
 async function coverage(input) {
   const language = String(input.language || 'javascript').toLowerCase();
+  const args = stringList(input.args);
   if (language === 'python') {
     const python = await projectPython();
-    const runResult = await run(python, ['-m', 'coverage', 'run', '-m', 'pytest', ...(input.args || [])], { timeoutMs: input.timeoutMs });
+    const runResult = await run(python, ['-m', 'coverage', 'run', '-m', 'pytest', ...args], { timeoutMs: input.timeoutMs });
     const report = await run(python, ['-m', 'coverage', 'report', '-m'], { timeoutMs: input.timeoutMs });
     return { tests: runResult, coverage: report };
   }
-  return run('node', ['--experimental-test-coverage', '--test', ...(input.args || [])], { timeoutMs: input.timeoutMs });
+  return run('node', ['--experimental-test-coverage', '--test', ...args], { timeoutMs: input.timeoutMs });
 }
 
 async function profiler(input) {
   const language = String(input.language || 'javascript').toLowerCase();
   const file = mainFile(input, language === 'python' ? 'main.py' : 'main.js');
+  if (typeof input.code === 'string') await writeWorkspaceFile(file, input.code);
   if (language === 'python') {
     const result = await run('python', ['-m', 'cProfile', '-s', 'cumtime', file], { timeoutMs: input.timeoutMs });
     return { ...result, profiler: 'cProfile' };
