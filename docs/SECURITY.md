@@ -5,7 +5,6 @@ Arix Tool executes user-supplied code. Treat its worker as a high-risk execution
 ## Required controls included
 
 - API keys are cryptographically random and only stored as SHA-256 digests.
-- Admin provisioning is separate from developer API authentication.
 - Keys can be revoked; each job and workspace is scoped to a key ID.
 - Redis stores workspaces, queues, heartbeat, job status and quota counters.
 - Monthly quota and per-minute request gates use Redis Lua scripts to update counters atomically.
@@ -21,7 +20,7 @@ Arix Tool executes user-supplied code. Treat its worker as a high-risk execution
 1. Run the worker on a dedicated VM/host, not on the Vercel function host.
 2. Do not expose `/var/run/docker.sock` outside the worker machine. Docker daemon access is effectively host-root access.
 3. Use a dedicated Redis database for Arix Tool. The worker has a Standard REST token because it must pop queue items and write job results; keep this token private.
-4. Set a unique, high-entropy `ARIX_ADMIN_TOKEN` and a different `ARIX_SIGNING_SECRET`.
+4. Set a unique, high-entropy `ARIX_SIGNING_SECRET`.
 5. Set `ARIX_CORS_ORIGINS` to explicit origins. Avoid `*` in production.
 6. Issue network-disabled API keys by default. Grant network permission only to trusted projects and agents.
 7. Treat code/database/API-testing jobs as untrusted. Network-enabled containers can make outbound requests; isolate the worker host from internal networks and cloud metadata endpoints.

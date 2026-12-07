@@ -97,7 +97,6 @@ Copy `.env.example` values into Vercel Project → Settings → Environment Vari
 
 - `UPSTASH_REDIS_REST_URL`
 - `UPSTASH_REDIS_REST_TOKEN`
-- `ARIX_ADMIN_TOKEN` — at least 32 random characters; keep private
 - `ARIX_SIGNING_SECRET` — a different random secret, at least 32 characters
 - `ARIX_CORS_ORIGINS` — comma-separated browser origins allowed to call this API
 
@@ -160,7 +159,7 @@ The worker sends a heartbeat every ten seconds. Vercel reports it online when th
 
 Open the deployed site root:
 
-- **Issue a developer key:** enter `ARIX_ADMIN_TOKEN`, choose a label, optionally specify a browser origin, and optionally grant sandbox network permission.
+- **Issue a developer key:** choose a label, optionally specify a browser origin, and optionally grant sandbox network permission to issue a key directly.
 - **Connect a key:** enter the returned `arix_live_...` key. It is held in the current browser tab's `sessionStorage` for convenience; the UI does not send it to any third-party service.
 - **Usage:** the dashboard reads the same Redis counter used by quota enforcement.
 - **Playground:** sends real API calls using the connected key. Synchronous tools return immediately; runner-backed tools return a job and are polled for completion.

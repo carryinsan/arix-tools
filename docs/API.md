@@ -61,7 +61,6 @@ Only the API key that created the job can read its status/result. Job records ex
 
 ```http
 POST /api/v1/admin/keys
-Authorization: Bearer YOUR_ARIX_ADMIN_TOKEN
 Content-Type: application/json
 
 {

@@ -191,8 +191,6 @@ async function connectKey() {
 }
 
 async function createKey() {
-  const token = $('adminToken').value.trim();
-  if (!token) return setStatus($('adminStatus'), 'Enter the admin provisioning token.', false);
   const allowedOrigin = $('allowedOrigin').value.trim();
   if (allowedOrigin && allowedOrigin !== '*') {
     try { new URL(allowedOrigin); } catch { return setStatus($('adminStatus'), 'Allowed origin must be a valid origin URL.', false); }
@@ -204,10 +202,9 @@ async function createKey() {
       allowedOrigins: allowedOrigin ? [allowedOrigin] : [],
       networkAllowed: $('networkAccess').checked
     };
-    const { data } = await api('/api/v1/admin/keys', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body, auth: false });
+    const { data } = await api('/api/v1/admin/keys', { method: 'POST', body, auth: false });
     $('createdKeyValue').textContent = data.apiKey;
     $('createdKeyBox').classList.remove('hidden');
-    $('adminToken').value = '';
     setStatus($('adminStatus'), `Created ${data.key.id}. Copy the API key now; it is shown only once.`, true);
     state.apiKey = data.apiKey;
     $('apiKey').value = data.apiKey;

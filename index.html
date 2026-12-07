@@ -69,15 +69,14 @@
           </article>
           <article class="panel admin-panel">
             <div class="panel-heading"><div><span class="panel-kicker">PROJECT ADMINISTRATOR</span><h3>Issue a developer key</h3></div><span class="panel-icon">✳</span></div>
-            <label for="adminToken">Admin provisioning token</label>
-            <input id="adminToken" type="password" autocomplete="off" placeholder="Your server-side ARIX_ADMIN_TOKEN">
+
             <div class="admin-fields">
               <div><label for="keyLabel">Key label</label><input id="keyLabel" type="text" value="ArixAI integration" maxlength="80"></div>
               <div><label for="allowedOrigin">Allowed browser origin (optional)</label><input id="allowedOrigin" type="url" placeholder="https://your-app.example"></div>
             </div>
             <label class="check-line"><input id="networkAccess" type="checkbox"><span>Grant network-enabled sandbox calls</span></label>
             <button class="button button-dark" id="createKey">Create free API key <span>→</span></button>
-            <div class="inline-status" id="adminStatus">Admin token stays in this tab and is not stored.</div>
+            <div class="inline-status" id="adminStatus">Issue a developer key directly; the full key is shown once.</div>
           </article>
         </div>
         <div class="key-created hidden" id="createdKeyBox">
@@ -161,7 +160,7 @@ const result = await fetch(`${baseUrl}/api/v1/tools/file_system_manager`, {
   })
 }).then((response) =&gt; response.json());</code></pre>
         </div>
-        <div class="notice-row"><span class="notice-icon">!</span><p><strong>Keep secrets server-side.</strong> Do not place Arix API keys, Upstash credentials, admin tokens or signing secrets in client-side JavaScript or public repositories.</p></div>
+        <div class="notice-row"><span class="notice-icon">!</span><p><strong>Keep secrets server-side.</strong> Do not place Arix API keys, Upstash credentials or signing secrets in client-side JavaScript or public repositories.</p></div>
       </section>
 
       <section class="section-block tools-section" id="catalog">

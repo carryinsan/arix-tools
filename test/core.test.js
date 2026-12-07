@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { safeProjectId, safeWorkspacePath, randomId, positiveInt, safeHexId } from '../lib/validation.js';
 import { codeSigningIntegrity } from '../lib/crypto-tools.js';
 import { TOOLS, publicToolList } from '../lib/registry.js';
-import { hashApiKey, authenticateAdmin, createDeveloperKey } from '../lib/auth.js';
+import { hashApiKey, createDeveloperKey } from '../lib/auth.js';
 import { RedisClient, DEFAULT_UPSTASH_REDIS_REST_URL, DEFAULT_UPSTASH_REDIS_REST_TOKEN } from '../lib/redis.js';
 import { readJson } from '../lib/http.js';
 import { fileSystemTool } from '../lib/files.js';
@@ -151,10 +151,9 @@ test('enqueueToolJob validates inline code paths and readJob rejects invalid IDs
   await assert.rejects(() => readJob(redis, 'not-a-valid-job-id', 'key1'), { code: 'JOB_NOT_FOUND' });
 });
 
-test('authenticateAdmin and createDeveloperKey handle headers and wildcard origins safely', async () => {
-  assert.throws(() => authenticateAdmin({ headers: {} }, { ARIX_ADMIN_TOKEN: '' }), { code: 'ADMIN_UNAUTHORIZED' });
-  assert.doesNotThrow(() => authenticateAdmin({ headers: { Authorization: 'Bearer secret123' } }, { ARIX_ADMIN_TOKEN: 'secret123' }));
+test('createDeveloperKey issues keys directly and normalizes allowedOrigins', async () => {
   const redis = createMemoryRedis();
   const created = await createDeveloperKey(redis, { label: 'Test', allowedOrigins: ['*', 'https://app.example.com/path', 'invalid'] });
+  assert.match(created.apiKey, /^arix_live_/);
   assert.deepEqual(created.key.allowedOrigins, ['*', 'https://app.example.com']);
 });
